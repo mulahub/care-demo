@@ -1161,6 +1161,34 @@ function viewAdmin() {
   `;
 }
 
+const PALETTES = [
+  { id: 'an-nhien', name: 'An Nhiên', p: '#12564A', a: '#B9893B', bg: '#F4F5F0' },
+  { id: 'dat-nung', name: 'Đất Nung', p: '#7B4A2D', a: '#C07A48', bg: '#FAF4EE' },
+  { id: 'suong-mai', name: 'Sương Mai', p: '#2E5B88', a: '#5D92C6', bg: '#F2F6FA' },
+  { id: 'tim-tram', name: 'Tím Trầm', p: '#5B4578', a: '#8F73B5', bg: '#F6F3FA' },
+  { id: 'hong-sen', name: 'Hồng Sen', p: '#823A5F', a: '#BC6692', bg: '#FAF3F6' },
+  { id: 'muc-nho', name: 'Dễ đọc nhất', p: '#162026', a: '#6E4E16', bg: '#F7F5EF' },
+];
+
+function swatchSvg(p, a, bg) {
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <path d="M32,32 L32,0 A32,32 0 0,1 60,48 Z" fill="${a}"/>
+    <path d="M32,32 L60,48 A32,32 0 0,1 4,48 Z" fill="${bg}"/>
+    <path d="M32,32 L4,48 A32,32 0 0,1 32,0 Z" fill="${p}"/>
+    <circle cx="32" cy="32" r="31" fill="none" stroke="rgba(0,0,0,0.12)" stroke-width="1.5"/>
+  </svg>`;
+}
+
+const FONT_LABELS = ['Nhỏ (88%)', 'Vừa (100% · mặc định)', 'Lớn (112%)', 'Rất lớn (125%)'];
+
+function modeHintText() {
+  const sysDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  if ((state.ui.mode || 'auto') === 'auto') {
+    return `Đang theo chế độ của máy — máy bạn đang dùng giao diện ${sysDark ? 'tối' : 'sáng'}.`;
+  }
+  return state.ui.mode === 'dark' ? 'Đang cố định chế độ tối dịu mắt.' : 'Đang cố định chế độ sáng rõ nét.';
+}
+
 function viewMe() {
   return `
     <div class="stack">
@@ -1212,38 +1240,65 @@ function viewMe() {
         </div>
       </section>
 
-      <section class="card stack">
-        <h3>Cài đặt hiển thị dễ đọc</h3>
-        <div class="field">
-          <label>Bảng màu theo sở thích</label>
-          <div class="chips">
-            ${[['an-nhien', 'An Nhiên (Xanh ngọc)'], ['dat-nung', 'Đất Nung (Ấm áp)'], ['muc-nho', 'Mực Nho (Rõ nhất)']].map(([k, lbl]) =>
-    `<button type="button" class="chip ${state.ui.theme === k ? 'active' : ''}" data-action="set-theme" data-val="${k}">${lbl}</button>`
-  ).join('')}
+      <section class="card stack" style="gap:18px;">
+        <h3>Cài đặt hiển thị</h3>
+
+        <div class="ds-group">
+          <div class="ds-label">Mẫu giao diện</div>
+          <div class="tpl-grid">
+            ${[['an-lanh', 'An Lành'], ['ban-ro', 'Bản Rõ'], ['thu-tich', 'Thư Tịch'], ['khoi-noi', 'Khối Nổi']].map(([k, lbl]) => `
+              <button type="button" class="tpl-card ${state.ui.template === k ? 'active' : ''}" data-action="set-template" data-val="${k}">
+                <span class="tpl-mini m-${k}">
+                  <span class="tpl-aa">Aa</span>
+                  <span class="tpl-lines"><span class="tpl-line"></span><span class="tpl-line short"></span></span>
+                </span>
+                <span class="tpl-name">${lbl}</span>
+              </button>
+            `).join('')}
+          </div>
+          <p class="ds-hint">Mẫu đổi hình khối, viền và độ nổi — giữ nguyên màu bạn chọn.</p>
+        </div>
+
+        <div class="ds-group">
+          <div class="ds-label">Bảng màu</div>
+          <div class="swatch-grid">
+            ${PALETTES.map((pl) => `
+              <button type="button" class="swatch-btn ${state.ui.theme === pl.id ? 'active' : ''}" data-action="set-theme" data-val="${pl.id}" aria-label="Bảng màu ${pl.name}">
+                <span class="swatch-ring">${swatchSvg(pl.p, pl.a, pl.bg)}</span>
+                <span class="swatch-lbl">${pl.name}</span>
+              </button>
+            `).join('')}
           </div>
         </div>
-        <div class="field">
-          <label>Sáng · Tối</label>
-          <div class="chips">
-            ${[['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']].map(([k, lbl]) =>
-    `<button type="button" class="chip ${(state.ui.mode || 'auto') === k ? 'active' : ''}" data-action="set-mode" data-val="${k}">${lbl}</button>`
-  ).join('')}
+
+        <div class="ds-group">
+          <div class="ds-label">Sáng · tối</div>
+          <div class="mode-grid">
+            <button type="button" class="mode-btn ${(state.ui.mode || 'auto') === 'auto' ? 'active' : ''}" data-action="set-mode" data-val="auto" aria-label="Theo máy">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>
+              <span>Theo máy</span>
+            </button>
+            <button type="button" class="mode-btn ${state.ui.mode === 'light' ? 'active' : ''}" data-action="set-mode" data-val="light" aria-label="Chế độ sáng">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+              <span>Sáng</span>
+            </button>
+            <button type="button" class="mode-btn ${state.ui.mode === 'dark' ? 'active' : ''}" data-action="set-mode" data-val="dark" aria-label="Chế độ tối">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+              <span>Tối</span>
+            </button>
           </div>
+          <p class="ds-hint">${esc(modeHintText())}</p>
         </div>
-        <div class="field">
-          <label>Kiểu giao diện</label>
-          <div class="chips">
-            ${[['an-lanh', 'An Lành (dịu nhẹ)'], ['ban-ro', 'Bản Rõ (nút lớn, viền đậm)'], ['thu-tich', 'Thư Tịch (giống sách)']].map(([k, lbl]) =>
-    `<button type="button" class="chip ${state.ui.template === k ? 'active' : ''}" data-action="set-template" data-val="${k}">${lbl}</button>`
-  ).join('')}
-          </div>
-        </div>
-        <div class="field">
-          <label>Cỡ chữ</label>
-          <div class="chips">
-            ${[['0', 'Nhỏ (14px)'], ['1', 'Vừa (16px)'], ['2', 'Lớn (18px)'], ['3', 'Rất lớn (20px)']].map(([k, lbl]) =>
-    `<button type="button" class="chip ${String(state.ui.fontSize) === k ? 'active' : ''}" data-action="set-font" data-val="${k}">${lbl}</button>`
-  ).join('')}
+
+        <div class="ds-group">
+          <div class="ds-label">Cỡ chữ</div>
+          <div class="font-slider-card">
+            <div class="font-slider-top">
+              <span class="font-slider-preview" style="font-size:${[14, 16, 18, 20][Number(state.ui.fontSize) || 1]}px;">Aa · Cỡ chữ mẫu</span>
+              <span class="badge">${esc(FONT_LABELS[Number(state.ui.fontSize) || 1])}</span>
+            </div>
+            <input type="range" class="font-range" min="0" max="3" step="1" value="${Number(state.ui.fontSize) || 1}" data-action-range="font-size" aria-label="Chọn cỡ chữ" />
+            <div class="font-stops"><span>Nhỏ</span><span>Vừa</span><span>Lớn</span><span>Rất lớn</span></div>
           </div>
         </div>
       </section>
@@ -1628,7 +1683,11 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('input', (e) => {
-  if (e.target.matches('[data-draft]')) {
+  if (e.target.matches('[data-action-range="font-size"]')) {
+    state.ui.fontSize = String(e.target.value);
+    applyUiPrefs();
+    render();
+  } else if (e.target.matches('[data-draft]')) {
     state.draft[e.target.dataset.draft] = e.target.value;
   } else if (e.target.matches('[data-draft-pain-note]')) {
     state.painNote = e.target.value;
