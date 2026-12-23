@@ -4,8 +4,9 @@ export const VALID_BOOKING_TRANSITIONS = {
   PENDING_CONFIRM: ['CONFIRMED', 'RESCHEDULE_REQUESTED', 'CANCELLED_BY_GUEST', 'CANCELLED_BY_CENTER'],
   CONFIRMED: ['CHECKED_IN', 'RESCHEDULE_REQUESTED', 'CANCELLED_BY_GUEST', 'CANCELLED_BY_CENTER'],
   RESCHEDULE_REQUESTED: ['CONFIRMED', 'CANCELLED_BY_GUEST', 'CANCELLED_BY_CENTER'],
-  CHECKED_IN: ['COMPLETED'],
+  CHECKED_IN: ['COMPLETED', 'STOPPED_UNSAFE'],
   COMPLETED: [],
+  STOPPED_UNSAFE: [],
   CANCELLED_BY_GUEST: [],
   CANCELLED_BY_CENTER: [],
 };
@@ -54,7 +55,8 @@ export function generateBookingCode(seed = '') {
 
 export function buildZaloShareText(booking, center, service) {
   const who = booking.for_who === 'family' ? `Cho người nhà (${booking.for_label})` : 'Cho bản thân';
-  const lines = [
+  // Leon 5-star privacy fix: NEVER auto-include health conditions/warnings in shared Zalo messages.
+  return [
     `[AnLành Care] Lịch hẹn ${booking.code}`,
     `• Dịch vụ: ${service?.name || ''}`,
     `• Cơ sở: ${center?.name || ''}`,
@@ -62,8 +64,5 @@ export function buildZaloShareText(booking, center, service) {
     `• Thời gian: ${booking.slot_time} ngày ${booking.slot_date} (${who})`,
     `• Chi phí dự kiến: ${formatVnd(booking.price_vnd)} (thanh toán tại cơ sở)`,
     `• Gọi/Zalo cơ sở: ${center?.phone || ''}`,
-  ];
-  const warns = booking.health_warnings || [];
-  if (warns.length > 0) lines.push(`• Lưu ý an toàn: ${warns.map((w) => w.label).join(', ')}`);
-  return lines.join('\n');
+  ].join('\n');
 }

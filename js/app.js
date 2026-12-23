@@ -64,6 +64,9 @@ const state = {
   authTab: 'login',
   feed: { topics: [], selected_topics: JSON.parse(localStorage.getItem(STORAGE_TOPICS) || '[]'), articles: [] },
   openArticleId: '',
+  ktvBookings: [],
+  ambassador: null,
+  adminOverview: null,
   demoMode: localStorage.getItem(STORAGE_DEMO) === '1',
   ui: Object.assign({ theme: 'an-nhien', mode: 'auto', template: 'an-lanh', fontSize: '1', notifEnabled: false }, JSON.parse(localStorage.getItem(STORAGE_UI) || '{}')),
   bootstrap: null,
@@ -194,6 +197,7 @@ function statusLabel(st) {
     CONFIRMED: 'Đã xác nhận',
     CHECKED_IN: 'Đang chăm sóc',
     COMPLETED: 'Đã hoàn tất',
+    STOPPED_UNSAFE: 'Đã dừng vì an toàn',
     RESCHEDULE_REQUESTED: 'Đang xin đổi giờ',
     CANCELLED_BY_GUEST: 'Bạn đã huỷ',
     CANCELLED_BY_CENTER: 'Cơ sở đã huỷ',
@@ -233,7 +237,7 @@ function updateActiveNav(pathname) {
   if (pathname.startsWith('/dat-lich') || pathname.startsWith('/co-so/')) tab = 'book';
   else if (pathname.startsWith('/lich-hen')) tab = 'appointments';
   else if (pathname.startsWith('/tien-trien') || pathname.startsWith('/bao-cao')) tab = 'progress';
-  else if (pathname.startsWith('/toi') || pathname.startsWith('/ho-so-suc-khoe') || pathname.startsWith('/quyen-rieng-tu') || pathname.startsWith('/ho-tro') || pathname.startsWith('/tai-khoan') || pathname.startsWith('/doi-pin') || pathname.startsWith('/tin-tuc')) tab = 'me';
+  else if (pathname.startsWith('/toi') || pathname.startsWith('/ho-so-suc-khoe') || pathname.startsWith('/quyen-rieng-tu') || pathname.startsWith('/ho-tro') || pathname.startsWith('/tai-khoan') || pathname.startsWith('/doi-pin') || pathname.startsWith('/tin-tuc') || pathname.startsWith('/ktv') || pathname.startsWith('/dai-su') || pathname.startsWith('/quan-tri')) tab = 'me';
   document.querySelectorAll('[data-tab]').forEach((el) => {
     el.classList.toggle('active', el.getAttribute('data-tab') === tab);
   });
@@ -1031,6 +1035,132 @@ function viewFeed() {
   `;
 }
 
+function viewKtv() {
+  if (!state.user) return viewAuth();
+  const list = state.ktvBookings || [];
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+      <div class="eyebrow">CỔNG KỸ THUẬT VIÊN</div>
+      <h1>Ca chăm sóc <span class="em-gold">được giao</span></h1>
+      ${list.length === 0
+        ? `<div class="card stack"><h3>Chưa có ca nào được phân công</h3><p class="small muted" style="margin:0;">Quản trị viên cần gán ca trước khi hiển thị tại đây. Bạn chỉ xem được ca giao cho riêng mình.</p></div>`
+        : list.map((b) => `
+          <article class="card stack">
+            <div class="row-between">
+              <span class="badge ${b.status === 'STOPPED_UNSAFE' ? 'badge-demo' : ''}">${esc(statusLabel(b.status))}</span>
+              <span class="small subtle tabular">${esc(b.slot_time)} · ${esc(b.slot_date)}</span>
+            </div>
+            <h3>${esc(b.service_name)}</h3>
+            <div class="small muted">${esc(b.center_name)} · Khách: <strong>${esc(b.guest_name)}</strong> (${b.for_who === 'family' ? `Người nhà: ${esc(b.for_label)}` : 'Bản thân'})</div>
+            <div class="card-soft small">
+              <strong>Sở thích:</strong> Lực ${esc(b.preferences_snapshot?.pressure || 'Vừa')} · ${esc(b.preferences_snapshot?.room_temp || 'Ấm nhẹ')} · ${esc(b.preferences_snapshot?.scent || 'Ít mùi')}
+              ${b.guest_note ? `<div style="margin-top:4px;"><strong>Ghi chú khách:</strong> ${esc(b.guest_note)}</div>` : ''}
+            </div>
+            ${b.health_warnings?.length ? `<div class="card-warn small">${ICON.alert}<div><strong>Cảnh báo an toàn:</strong> ${b.health_warnings.map((w) => esc(w.label)).join(', ')}</div></div>` : ''}
+            <div class="row">
+              ${b.status === 'PENDING_CONFIRM' ? `<button type="button" class="btn btn-primary btn-sm" data-action="ktv-status" data-id="${esc(b.id)}" data-status="CONFIRMED">Xác nhận nhận ca</button>` : ''}
+              ${b.status === 'CONFIRMED' ? `<button type="button" class="btn btn-primary btn-sm" data-action="ktv-status" data-id="${esc(b.id)}" data-status="CHECKED_IN">Bắt đầu buổi</button>` : ''}
+              ${b.status === 'CHECKED_IN' ? `
+                <button type="button" class="btn btn-primary btn-sm" data-action="ktv-status" data-id="${esc(b.id)}" data-status="COMPLETED">Hoàn tất buổi</button>
+                <button type="button" class="btn btn-danger btn-sm" data-action="ktv-stop" data-id="${esc(b.id)}">Dừng vì không an toàn</button>
+              ` : ''}
+            </div>
+            ${b.session_summary ? `<div class="small muted"><strong>Ghi chú sau buổi:</strong> ${esc(b.session_summary)}</div>` : ''}
+          </article>
+        `).join('')}
+    </div>
+  `;
+}
+
+function viewAmbassador() {
+  if (!state.user) return viewAuth();
+  const data = state.ambassador;
+  if (!data || !data.enrolled) {
+    return `
+      <div class="stack">
+        <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+        <div class="eyebrow">CỘNG TÁC VIÊN · ĐẠI SỨ 1 TẦNG</div>
+        <h1>Tham gia giới thiệu <span class="em-gold">minh bạch</span></h1>
+        <form class="card stack" data-form="ambassador-enroll">
+          <p class="small muted" style="margin:0;">Chỉ ghi nhận giới thiệu trực tiếp 1 tầng (không đa cấp, không tuyển tuyến dưới, không ép mua gói). Đại sứ không được xem hồ sơ sức khoẻ khách hàng.</p>
+          <label class="checkbox-row">
+            <input type="checkbox" name="consent_accepted" required />
+            <span class="small">Tôi đồng ý tham gia chương trình giới thiệu trực tiếp 1 tầng minh bạch của AnLành Care.</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" name="opt_in_public" />
+            <span class="small">Cho phép hiện tên &amp; mã giới thiệu của tôi trên trang tiếp đón khi khách mở link của tôi.</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Kích hoạt mã Đại sứ</button>
+        </form>
+      </div>
+    `;
+  }
+  const s = data.summary || {};
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+      <section class="hero" style="padding:20px 16px;">
+        <div class="hero-tag"><span class="hero-dot"></span> ĐẠI SỨ 1 TẦNG MINH BẠCH</div>
+        ${s.has_reconciled
+          ? `<h1>${vnd(s.reconciled_amount_vnd)}</h1><p>Đã đối soát kỳ: ${esc(s.period_month)} (${s.reconciled_count} giao dịch hợp lệ).</p>`
+          : `<h1>${esc(data.profile.display_name)}</h1><p>Mã giới thiệu: <strong>${esc(data.profile.ref_code)}</strong> · Chưa có kỳ đối soát nào hoàn tất.</p>`}
+        <button type="button" class="btn btn-secondary" style="width:100%;" data-action="copy-ambassador-link">${ICON.chat}<span>Chia sẻ link của tôi</span></button>
+      </section>
+      <div class="card stack">
+        <div class="row-between"><span class="small muted">Mã giới thiệu</span><strong class="tabular">${esc(data.profile.ref_code)}</strong></div>
+        <div class="row-between"><span class="small muted">Chờ đối soát</span><strong class="tabular">${s.pending_count || 0} lượt</strong></div>
+        <p class="small subtle" style="margin:0;">Hoa hồng chỉ tính khi giao dịch hợp lệ đã đối soát. Không truy cập thông tin sức khoẻ của người được giới thiệu.</p>
+      </div>
+    </div>
+  `;
+}
+
+function viewAdmin() {
+  if (!state.user) return viewAuth();
+  const data = state.adminOverview;
+  if (!data) {
+    return `<div class="stack"><div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div><div class="card"><p class="muted">Đang tải bảng điều phối…</p></div></div>`;
+  }
+  const { stats, bookings, audit_logs } = data;
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+      <div class="eyebrow">QUẢN TRỊ VẬN HÀNH CƠ SỞ</div>
+      <h1>Điều phối <span class="em-gold">lịch hẹn</span></h1>
+      <div class="mode-tiles">
+        <div class="card-soft"><strong>${stats.pending}</strong><div class="small muted">Chờ xác nhận</div></div>
+        <div class="card-soft"><strong>${stats.confirmed}</strong><div class="small muted">Đã xác nhận</div></div>
+        <div class="card-soft"><strong>${stats.completed}</strong><div class="small muted">Hoàn tất</div></div>
+        <div class="card-warn" style="padding:12px 14px;"><div><strong>${stats.stopped_unsafe}</strong><div class="small muted">Dừng an toàn</div></div></div>
+      </div>
+      <section class="stack">
+        <h3>Danh sách lịch hẹn (đã che SĐT &amp; bệnh nền)</h3>
+        ${bookings.length === 0
+          ? `<div class="card"><p class="small muted" style="margin:0;">Chưa có lịch hẹn nào.</p></div>`
+          : bookings.map((b) => `
+            <article class="card stack">
+              <div class="row-between">
+                <span class="badge ${b.status === 'STOPPED_UNSAFE' ? 'badge-demo' : ''}">${esc(statusLabel(b.status))}</span>
+                <span class="small subtle tabular">${esc(b.code)}</span>
+              </div>
+              <strong>${esc(b.service_name)} · ${esc(b.slot_time)} ${esc(b.slot_date)}</strong>
+              <div class="small muted">${esc(b.center_name)} · Khách: ${esc(b.guest_name)} (${esc(b.guest_phone_masked)})</div>
+              <div class="small">KTV phụ trách: <strong>${esc(b.ktv_name)}</strong> ${b.has_safety_warning ? '· <span class="badge badge-gold">Có lưu ý an toàn</span>' : ''}</div>
+            </article>
+          `).join('')}
+      </section>
+      <section class="card stack">
+        <h3>Nhật ký thao tác gần nhất</h3>
+        ${(audit_logs || []).length === 0
+          ? `<p class="small muted" style="margin:0;">Chưa có nhật ký nào.</p>`
+          : audit_logs.slice(0, 8).map((l) => `<div class="small" style="padding:6px 0;border-bottom:1px solid var(--border-subtle);"><strong>${esc(l.to_state || '')}</strong> — ${esc(l.note || l.entity_type)} <span class="subtle">(${esc((l.created_at || '').slice(0, 16))})</span></div>`).join('')}
+      </section>
+    </div>
+  `;
+}
+
 function viewMe() {
   return `
     <div class="stack">
@@ -1059,6 +1189,15 @@ function viewMe() {
               </div>
               <button type="button" class="btn btn-primary btn-sm" data-nav="/tai-khoan">Mở</button>
             </div>`}
+      </section>
+
+      <section class="card stack">
+        <h3>Không gian theo vai trò (1 tài khoản)</h3>
+        <div class="grid-2">
+          <button type="button" class="btn btn-ghost" data-nav="/dai-su">${ICON.users}<span>Cộng tác viên / Đại sứ (1 tầng)</span></button>
+          <button type="button" class="btn btn-ghost" data-nav="/ktv">${ICON.activity}<span>Cổng Kỹ thuật viên (KTV)</span></button>
+          <button type="button" class="btn btn-ghost" data-nav="/quan-tri">${ICON.building}<span>Quản trị cơ sở (Admin)</span></button>
+        </div>
       </section>
 
       <section class="card stack">
@@ -1236,6 +1375,24 @@ async function render() {
   } else if (path.startsWith('/tin-tuc')) {
     await loadFeed();
     appEl.innerHTML = viewFeed();
+  } else if (path.startsWith('/ktv')) {
+    if (state.user) {
+      try { state.ktvBookings = (await api('/api/ktv/bookings')).bookings || []; }
+      catch (err) { toast(err.message); state.ktvBookings = []; }
+    }
+    appEl.innerHTML = viewKtv();
+  } else if (path.startsWith('/dai-su')) {
+    if (state.user) {
+      try { state.ambassador = await api('/api/ambassador/dashboard'); }
+      catch (err) { toast(err.message); state.ambassador = null; }
+    }
+    appEl.innerHTML = viewAmbassador();
+  } else if (path.startsWith('/quan-tri')) {
+    if (state.user) {
+      try { state.adminOverview = await api('/api/admin/overview'); }
+      catch (err) { toast(err.message); state.adminOverview = null; }
+    }
+    appEl.innerHTML = viewAdmin();
   } else if (path.startsWith('/toi')) {
     appEl.innerHTML = viewMe();
   } else {
@@ -1367,6 +1524,26 @@ document.addEventListener('click', async (e) => {
         const text = `[AnLành Care] ${art.title}\n${art.summary}\n• ${art.points.join('\n• ')}`;
         await navigator.clipboard?.writeText(text);
         toast('Đã chép tóm tắt bài viết để dán gửi Zalo.');
+      }
+    } else if (action === 'copy-ambassador-link') {
+      if (state.ambassador?.share_text) {
+        await navigator.clipboard?.writeText(state.ambassador.share_text);
+        toast('Đã chép link giới thiệu 1 tầng để dán gửi Zalo.');
+      }
+    } else if (action === 'ktv-status') {
+      await api(`/api/ktv/bookings/${btn.dataset.id}/status`, { method: 'POST', body: { status: btn.dataset.status } });
+      toast('Đã cập nhật trạng thái ca.');
+      state.ktvBookings = (await api('/api/ktv/bookings')).bookings || [];
+      render();
+    } else if (action === 'ktv-stop') {
+      const reason = prompt('Ghi rõ lý do dừng vì không an toàn (VD: khách chóng mặt, huyết áp tăng):');
+      if (reason && reason.trim().length >= 5) {
+        await api(`/api/ktv/bookings/${btn.dataset.id}/status`, { method: 'POST', body: { status: 'STOPPED_UNSAFE', summary: reason.trim() } });
+        toast('Đã dừng ca an toàn và báo quản trị.');
+        state.ktvBookings = (await api('/api/ktv/bookings')).bookings || [];
+        render();
+      } else if (reason !== null) {
+        toast('Vui lòng ghi rõ lý do ít nhất 5 ký tự.');
       }
     } else if (action === 'set-mode') {
       state.ui.mode = btn.dataset.val;
@@ -1590,6 +1767,20 @@ document.addEventListener('submit', async (e) => {
       });
       state.authTab = 'login';
       toast('Đã đặt lại mã PIN. Vui lòng đăng nhập lại.');
+      render();
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.matches('[data-form="ambassador-enroll"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      await api('/api/ambassador/enroll', {
+        method: 'POST',
+        body: { consent_accepted: fd.get('consent_accepted') === 'on', opt_in_public: fd.get('opt_in_public') === 'on' },
+      });
+      state.ambassador = await api('/api/ambassador/dashboard');
+      toast('Đã kích hoạt mã Đại sứ 1 tầng.');
       render();
     } catch (err) { toast(err.message); }
   }

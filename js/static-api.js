@@ -6,6 +6,7 @@ import { validateBookingInput, canTransitionBooking, generateBookingCode, maskPh
 import { DEMO_SELF_CARE_LIBRARY, painLevelLabel, buildDemoProgressBundle } from '../services/progress.js';
 import { normalizePhone, validatePin, randomSaltHex, hashPin, verifyPin, generateSessionToken, hashToken } from '../services/auth.js';
 import { FEED_TOPICS, rankArticlesForUser } from '../services/feed.js';
+import { generateRefCode, summarizeAmbassadorLedger, buildAmbassadorShareMessage } from '../services/roles.js';
 
 const KEY = 'anlanh_pages_db_v1';
 
@@ -89,9 +90,10 @@ function loadDb() {
       users: parsed.users || [],
       sessions: parsed.sessions || [],
       saved_articles: parsed.saved_articles || [],
+      ambassadors: parsed.ambassadors || [],
     };
   } catch {
-    return { health_profiles: [], bookings: [], pain_checkins: [], users: [], sessions: [], saved_articles: [] };
+    return { health_profiles: [], bookings: [], pain_checkins: [], users: [], sessions: [], saved_articles: [], ambassadors: [] };
   }
 }
 function saveDb(db) {
@@ -191,6 +193,74 @@ export async function staticApi(path, options = {}) {
 
   if (method === 'POST' && pathname === '/api/auth/reset-confirm') {
     throw new Error('Bản demo tĩnh không gửi SMS/Zalo thật. Tính năng xác thực mã 6 số hoạt động đầy đủ trên backend D1.');
+  }
+
+  // --- KTV / Ambassador / Admin (Static Demo Preview) ---
+  if (method === 'GET' && pathname === '/api/ktv/bookings') {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập.');
+    return {
+      ok: true,
+      bookings: db.bookings.map((b) => ({
+        id: b.id, code: b.code, status: b.status, slot_date: b.slot_date, slot_time: b.slot_time,
+        duration_min: b.duration_min, center_name: b.center_name, service_name: b.service_name,
+        for_who: b.for_who, for_label: b.for_label, guest_name: b.guest_name,
+        preferences_snapshot: b.preferences_snapshot || {}, health_warnings: b.health_warnings || [],
+      })),
+    };
+  }
+  const ktvMatch = pathname.match(/^\/api\/ktv\/bookings\/([^/]+)\/status$/);
+  if (method === 'POST' && ktvMatch) {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập.');
+    const b = db.bookings.find((x) => x.id === ktvMatch[1]);
+    if (!b) throw new Error('Không tìm thấy ca.');
+    if (body.status === 'STOPPED_UNSAFE' && String(body.summary || '').trim().length < 5) {
+      throw new Error('Vui lòng ghi rõ lý do dừng an toàn (ít nhất 5 ký tự).');
+    }
+    b.status = body.status;
+    if (body.summary) b.session_summary = String(body.summary).trim();
+    saveDb(db);
+    return { ok: true, id: b.id, status: b.status };
+  }
+  if (method === 'GET' && pathname === '/api/ambassador/dashboard') {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập.');
+    const prof = db.ambassadors.find((a) => a.user_id === sessionUser.id);
+    if (!prof) return { ok: true, enrolled: false };
+    return {
+      ok: true, enrolled: true, profile: prof,
+      summary: summarizeAmbassadorLedger([]),
+      share_text: buildAmbassadorShareMessage(prof.display_name, prof.ref_code),
+      events: [],
+    };
+  }
+  if (method === 'POST' && pathname === '/api/ambassador/enroll') {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập.');
+    if (!body.consent_accepted) throw new Error('Cần xác nhận đồng ý quy tắc 1 tầng minh bạch.');
+    let prof = db.ambassadors.find((a) => a.user_id === sessionUser.id);
+    if (!prof) {
+      prof = { user_id: sessionUser.id, ref_code: generateRefCode(sessionUser.full_name, sessionUser.id), display_name: sessionUser.full_name, opt_in_public: !!body.opt_in_public };
+      db.ambassadors.push(prof);
+      saveDb(db);
+    }
+    return { ok: true, enrolled: true, profile: prof, share_text: buildAmbassadorShareMessage(prof.display_name, prof.ref_code) };
+  }
+  if (method === 'GET' && pathname === '/api/admin/overview') {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập.');
+    return {
+      ok: true,
+      stats: {
+        pending: db.bookings.filter((b) => b.status === 'PENDING_CONFIRM').length,
+        confirmed: db.bookings.filter((b) => b.status === 'CONFIRMED').length,
+        completed: db.bookings.filter((b) => b.status === 'COMPLETED').length,
+        stopped_unsafe: db.bookings.filter((b) => b.status === 'STOPPED_UNSAFE').length,
+      },
+      bookings: db.bookings.map((b) => ({
+        id: b.id, code: b.code, status: b.status, slot_date: b.slot_date, slot_time: b.slot_time,
+        center_name: b.center_name, service_name: b.service_name, guest_name: b.guest_name,
+        guest_phone_masked: maskPhone(b.guest_phone), price_vnd: b.price_vnd,
+        ktv_name: 'Chưa phân công', has_safety_warning: (b.health_warnings || []).length > 0,
+      })),
+      audit_logs: [],
+    };
   }
 
   // --- Personalized Feed ---

@@ -1,5 +1,5 @@
 // AnLành Care — Service Worker v3.0 (Network-First for HTML/CSS/JS so fixes apply immediately!)
-const CACHE_NAME = 'anlanh-pages-v6';
+const CACHE_NAME = 'anlanh-pages-v7';
 const SHELL_FILES = ['./', './index.html', './gioi-thieu.html', './manifest.json', './icon.svg', './css/app.css', './css/landing.css', './js/app.js'];
 
 self.addEventListener('install', (event) => {
