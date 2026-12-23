@@ -1,0 +1,16 @@
+{
+  "id": "anlanh-care-pwa",
+  "name": "AnLành Care — An tâm chọn, an nhiên sống",
+  "short_name": "AnLành Care",
+  "description": "Đặt buổi chăm sóc sức khoẻ và dưỡng sinh nhẹ nhàng, theo dõi tiến triển cho bản thân và người nhà.",
+  "scope": "/care-demo/",
+  "start_url": "/care-demo/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#12564A",
+  "background_color": "#F4F5F0",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

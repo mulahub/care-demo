@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="an-nhien" data-template="an-lanh" data-font-size="1">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#12564A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Đặt buổi chăm sóc sức khoẻ và dưỡng sinh nhẹ nhàng cho bản thân và người nhà. Thanh toán tại cơ sở, ghi nhớ sở thích cá nhân." />
+  <title>AnLành Care · An tâm chọn — An nhiên sống</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/app.css?v=3.1" />
+  <style>button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #12564A;outline-offset:2px}</style>
+</head>
+<body>
+  <div class="native-frame">
+    <div id="demoBanner" class="demo-banner" hidden role="status">
+      <span><strong>DỮ LIỆU MINH HỌA</strong> — Không phải hồ sơ thật.</span>
+      <button type="button" id="demoBannerOff" class="demo-banner-btn">Tắt</button>
+    </div>
+
+    <div id="offlineBanner" class="offline-banner" hidden role="status">
+      Đang mất mạng. Nội dung đã mở vẫn xem được.
+    </div>
+
+    <header class="topbar">
+      <a href="/" class="brand" data-nav="/">
+        <img src="./icon.svg" alt="AnLành Care" width="32" height="32" class="brand-icon" />
+        <span class="brand-stack">
+          <span class="brand-text">AnLành</span>
+          <span class="brand-sub">An tâm · An nhiên</span>
+        </span>
+      </a>
+      <a href="/ho-tro" class="concierge-pill" data-nav="/ho-tro" aria-label="Hỗ trợ nhanh">
+        <svg viewBox="0 0 24 24" class="ico-sm" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Hỗ trợ</span>
+      </a>
+    </header>
+
+    <main id="app" class="app-shell" aria-live="polite"></main>
+
+    <nav class="bottom-nav" aria-label="Điều hướng chính">
+      <a href="/" data-nav="/" data-tab="home">
+        <span class="nav-ico-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z"/></svg></span>
+        <span>Trang chủ</span>
+      </a>
+      <a href="/lich-hen" data-nav="/lich-hen" data-tab="appointments">
+        <span class="nav-ico-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg></span>
+        <span>Lịch hẹn</span>
+      </a>
+      <a href="/dat-lich" data-nav="/dat-lich" data-tab="book">
+        <span class="nav-ico-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span>Đặt buổi</span>
+      </a>
+      <a href="/tien-trien" data-nav="/tien-trien" data-tab="progress">
+        <span class="nav-ico-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg></span>
+        <span>Tiến triển</span>
+      </a>
+      <a href="/toi" data-nav="/toi" data-tab="me">
+        <span class="nav-ico-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+        <span>Tôi</span>
+      </a>
+    </nav>
+
+    <div id="toast" class="toast" hidden role="status"></div>
+  </div>
+  <script type="module" src="./js/app.js?v=3.2"></script>
+</body>
+</html>
