@@ -1,5 +1,5 @@
 // AnLành Care — Service Worker v2.0 (App Shell Cache + Offline Friendly Fallback)
-const CACHE_NAME = 'anlanh-pages-v2';
+const CACHE_NAME = 'anlanh-pages-v3';
 const SHELL_FILES = ['./', './index.html', './gioi-thieu.html', './manifest.json', './icon.svg', './css/app.css', './css/landing.css', './js/app.js', './js/static-api.js'];
 
 self.addEventListener('install', (event) => {

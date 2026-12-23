@@ -76,6 +76,8 @@ html[data-theme="muc-nho"] {
   --text-3: #33453D;
 }
 
+/* Dark mode (independent from chosen palette!) */
+html[data-mode="dark"],
 html[data-theme="toi"] {
   --primary: #39A98F;
   --primary-dark: #1E6D5A;
@@ -101,6 +103,31 @@ html[data-theme="toi"] {
   --warn: #F0C76B;
   --err-bg: #361816;
   --err: #F59D98;
+}
+html[data-theme="dat-nung"][data-mode="dark"] {
+  --primary: #D98A5F;
+  --primary-dark: #9B5A38;
+  --primary-soft: #2E2119;
+  --on-primary: #180F0A;
+  --backdrop: #0C0907;
+  --bg: #15100D;
+  --surface: #1E1713;
+  --surface-muted: #261D18;
+  --border: #3B2D24;
+  --border-subtle: #2C221B;
+}
+html[data-theme="muc-nho"][data-mode="dark"] {
+  --primary: #E8EEEC;
+  --primary-dark: #C8D4D0;
+  --primary-soft: #232C29;
+  --on-primary: #0B100E;
+  --backdrop: #050706;
+  --bg: #0B0F0E;
+  --surface: #141A18;
+  --surface-muted: #1C2321;
+  --border: #3D4B46;
+  --text: #FFFFFF;
+  --text-2: #D8E2DE;
 }
 
 /* Templates */

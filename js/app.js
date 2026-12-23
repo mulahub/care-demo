@@ -58,7 +58,7 @@ function getOwnerKey() {
 const state = {
   ownerKey: getOwnerKey(),
   demoMode: localStorage.getItem(STORAGE_DEMO) === '1',
-  ui: Object.assign({ theme: 'an-nhien', template: 'an-lanh', fontSize: '1' }, JSON.parse(localStorage.getItem(STORAGE_UI) || '{}')),
+  ui: Object.assign({ theme: 'an-nhien', mode: 'auto', template: 'an-lanh', fontSize: '1', notifEnabled: false }, JSON.parse(localStorage.getItem(STORAGE_UI) || '{}')),
   bootstrap: null,
   bookings: [],
   progress: { checkins: [], demo: null },
@@ -115,9 +115,24 @@ function toast(msg) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
 }
 
+function resolveColorMode(pref) {
+  if (pref === 'dark' || pref === 'light') return pref;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function notifStatusText() {
+  if (!('Notification' in window)) return 'Trình duyệt này chưa hỗ trợ (trên iPhone hãy thêm app ra màn hình chính trước).';
+  if (Notification.permission === 'denied') return 'Bạn đã chặn thông báo trong cài đặt trình duyệt.';
+  if (Notification.permission === 'granted' && state.ui.notifEnabled) return 'Đang bật — sẵn sàng nhắc trước giờ hẹn.';
+  return 'Đang tắt — chỉ xin quyền khi bạn chủ động bấm bật.';
+}
+
 function applyUiPrefs() {
   const root = document.documentElement;
-  root.setAttribute('data-theme', state.ui.theme);
+  const safeTheme = state.ui.theme === 'toi' ? 'an-nhien' : (state.ui.theme || 'an-nhien');
+  if (state.ui.theme === 'toi') { state.ui.theme = 'an-nhien'; state.ui.mode = 'dark'; }
+  root.setAttribute('data-theme', safeTheme);
+  root.setAttribute('data-mode', resolveColorMode(state.ui.mode));
   root.setAttribute('data-template', state.ui.template);
   root.setAttribute('data-font-size', String(state.ui.fontSize));
   localStorage.setItem(STORAGE_UI, JSON.stringify(state.ui));
@@ -855,10 +870,18 @@ function viewMe() {
       <section class="card stack">
         <h3>Cài đặt hiển thị dễ đọc</h3>
         <div class="field">
-          <label>Bảng màu</label>
+          <label>Bảng màu theo sở thích</label>
           <div class="chips">
-            ${[['an-nhien', 'An Nhiên'], ['dat-nung', 'Đất Nung'], ['muc-nho', 'Mực Nho (rõ nhất)'], ['toi', 'Chế độ tối']].map(([k, lbl]) =>
+            ${[['an-nhien', 'An Nhiên (Xanh ngọc)'], ['dat-nung', 'Đất Nung (Ấm áp)'], ['muc-nho', 'Mực Nho (Rõ nhất)']].map(([k, lbl]) =>
               `<button type="button" class="chip ${state.ui.theme === k ? 'active' : ''}" data-action="set-theme" data-val="${k}">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+        <div class="field">
+          <label>Sáng · Tối</label>
+          <div class="chips">
+            ${[['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']].map(([k, lbl]) =>
+              `<button type="button" class="chip ${(state.ui.mode || 'auto') === k ? 'active' : ''}" data-action="set-mode" data-val="${k}">${lbl}</button>`
             ).join('')}
           </div>
         </div>
@@ -877,6 +900,18 @@ function viewMe() {
               `<button type="button" class="chip ${String(state.ui.fontSize) === k ? 'active' : ''}" data-action="set-font" data-val="${k}">${lbl}</button>`
             ).join('')}
           </div>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <div class="row-between">
+          <div style="flex:1;min-width:200px;">
+            <h3>Thông báo nhắc lịch</h3>
+            <p class="small muted" style="margin:4px 0 0;">${esc(notifStatusText())}</p>
+          </div>
+          <button type="button" class="btn ${state.ui.notifEnabled ? 'btn-primary' : 'btn-secondary'}" data-action="toggle-notif">
+            ${state.ui.notifEnabled ? 'Đang BẬT' : 'Bật thông báo'}
+          </button>
         </div>
       </section>
 
@@ -1082,6 +1117,33 @@ document.addEventListener('click', async (e) => {
     } else if (action === 'set-theme') {
       state.ui.theme = btn.dataset.val;
       applyUiPrefs();
+      render();
+    } else if (action === 'set-mode') {
+      state.ui.mode = btn.dataset.val;
+      applyUiPrefs();
+      render();
+    } else if (action === 'toggle-notif') {
+      if (!('Notification' in window)) {
+        toast('Trình duyệt này chưa hỗ trợ thông báo (iPhone hãy thêm app ra màn hình chính trước).');
+        return;
+      }
+      if (state.ui.notifEnabled) {
+        state.ui.notifEnabled = false;
+        applyUiPrefs();
+        toast('Đã tắt nhắc lịch trên máy này.');
+        render();
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        state.ui.notifEnabled = true;
+        applyUiPrefs();
+        toast('Đã bật thông báo nhắc lịch.');
+      } else {
+        state.ui.notifEnabled = false;
+        applyUiPrefs();
+        toast('Chưa bật được — hãy cho phép thông báo trong cài đặt trình duyệt.');
+      }
       render();
     } else if (action === 'set-template') {
       state.ui.template = btn.dataset.val;
