@@ -5,6 +5,8 @@ import { staticApi } from './static-api.js';
 const STORAGE_OWNER = 'anlanh_owner_key';
 const STORAGE_UI = 'anlanh_ui_prefs';
 const STORAGE_DEMO = 'anlanh_demo_mode';
+const STORAGE_TOKEN = 'anlanh_auth_token';
+const STORAGE_TOPICS = 'anlanh_feed_topics';
 
 const CENTER_IMAGES = {
   ctr_thao_moc: './images/center-thao-moc.jpg',
@@ -57,6 +59,11 @@ function getOwnerKey() {
 
 const state = {
   ownerKey: getOwnerKey(),
+  authToken: localStorage.getItem(STORAGE_TOKEN) || '',
+  user: null,
+  authTab: 'login',
+  feed: { topics: [], selected_topics: JSON.parse(localStorage.getItem(STORAGE_TOPICS) || '[]'), articles: [] },
+  openArticleId: '',
   demoMode: localStorage.getItem(STORAGE_DEMO) === '1',
   ui: Object.assign({ theme: 'an-nhien', mode: 'auto', template: 'an-lanh', fontSize: '1', notifEnabled: false }, JSON.parse(localStorage.getItem(STORAGE_UI) || '{}')),
   bootstrap: null,
@@ -141,7 +148,31 @@ function applyUiPrefs() {
 }
 
 async function api(path, options = {}) {
-  return staticApi(path, options);
+  const headers = Object.assign({ 'x-anlanh-owner': state.ownerKey }, options.headers || {});
+  if (state.authToken) headers.authorization = `Bearer ${state.authToken}`;
+  return staticApi(path, { ...options, headers });
+}
+
+async function loadAuthMe() {
+  if (!state.authToken) { state.user = null; return; }
+  try {
+    const res = await api('/api/auth/me');
+    state.user = res.user;
+    if (res.user?.interests?.length) {
+      state.feed.selected_topics = res.user.interests;
+      localStorage.setItem(STORAGE_TOPICS, JSON.stringify(res.user.interests));
+    }
+  } catch {
+    state.authToken = '';
+    state.user = null;
+    localStorage.removeItem(STORAGE_TOKEN);
+  }
+}
+
+async function loadFeed() {
+  const q = state.feed.selected_topics?.length ? `?topics=${encodeURIComponent(state.feed.selected_topics.join(','))}` : '';
+  const res = await api(`/api/feed${q}`);
+  state.feed = { topics: res.topics || [], selected_topics: res.selected_topics || state.feed.selected_topics, articles: res.articles || [] };
 }
 
 function getProfile(targetType) {
@@ -202,7 +233,7 @@ function updateActiveNav(pathname) {
   if (pathname.startsWith('/dat-lich') || pathname.startsWith('/co-so/')) tab = 'book';
   else if (pathname.startsWith('/lich-hen')) tab = 'appointments';
   else if (pathname.startsWith('/tien-trien') || pathname.startsWith('/bao-cao')) tab = 'progress';
-  else if (pathname.startsWith('/toi') || pathname.startsWith('/ho-so-suc-khoe') || pathname.startsWith('/quyen-rieng-tu') || pathname.startsWith('/ho-tro')) tab = 'me';
+  else if (pathname.startsWith('/toi') || pathname.startsWith('/ho-so-suc-khoe') || pathname.startsWith('/quyen-rieng-tu') || pathname.startsWith('/ho-tro') || pathname.startsWith('/tai-khoan') || pathname.startsWith('/doi-pin') || pathname.startsWith('/tin-tuc')) tab = 'me';
   document.querySelectorAll('[data-tab]').forEach((el) => {
     el.classList.toggle('active', el.getAttribute('data-tab') === tab);
   });
@@ -306,8 +337,8 @@ function viewHome() {
       </div>
       <div class="cat-grid">
         ${categories.map((c) => {
-          const cnt = services.filter((s) => s.category === c || centers.find((x) => x.id === s.center_id)?.category_main === c).length;
-          return `
+    const cnt = services.filter((s) => s.category === c || centers.find((x) => x.id === s.center_id)?.category_main === c).length;
+    return `
             <button type="button" class="cat-card ${cat === c ? 'active' : ''}" data-action="filter-cat" data-cat="${esc(c)}">
               <span class="cat-ico">${catIcon(c)}</span>
               <span>
@@ -316,7 +347,7 @@ function viewHome() {
               </span>
             </button>
           `;
-        }).join('')}
+  }).join('')}
       </div>
       <div class="chips" style="margin-top:12px;">
         ${quick_needs.map((n) => `<button type="button" class="chip ${need === n.code ? 'active' : ''}" data-action="filter-need" data-need="${esc(n.code)}">${esc(n.label)}</button>`).join('')}
@@ -329,10 +360,10 @@ function viewHome() {
         <span class="badge badge-gold">Dữ liệu mẫu minh họa</span>
       </div>
       ${filteredCenters.length === 0
-        ? `<div class="card"><p class="muted">Chưa tìm thấy cơ sở khớp từ khoá này.</p><button class="btn btn-secondary" data-action="filter-reset">Xem lại tất cả cơ sở</button></div>`
-        : `<div class="grid-2">${filteredCenters.map((c) => {
-            const count = services.filter((s) => s.center_id === c.id).length;
-            return `
+      ? `<div class="card"><p class="muted">Chưa tìm thấy cơ sở khớp từ khoá này.</p><button class="btn btn-secondary" data-action="filter-reset">Xem lại tất cả cơ sở</button></div>`
+      : `<div class="grid-2">${filteredCenters.map((c) => {
+        const count = services.filter((s) => s.center_id === c.id).length;
+        return `
               <article class="center-card">
                 <a href="/co-so/${esc(c.slug)}" class="center-media" data-nav="/co-so/${esc(c.slug)}">
                   <img src="${centerImg(c.id)}" alt="${esc(c.name)}" />
@@ -354,7 +385,7 @@ function viewHome() {
                 </div>
               </article>
             `;
-          }).join('')}</div>`}
+      }).join('')}</div>`}
     </section>
 
     <section class="section">
@@ -363,11 +394,12 @@ function viewHome() {
           <img src="./images/selfcare-ritual.jpg" alt="Thư giãn mỗi ngày với trà thảo mộc" />
         </div>
         <div class="editorial-promo-body">
-          <div class="eyebrow">TỰ CHĂM SÓC GIỮA CÁC BUỔI</div>
-          <h2>Chăm mình <span class="em-gold">mỗi ngày</span></h2>
-          <p class="small muted" style="margin:0;">Bài thả lỏng ngắn 2–4 phút không dụng cụ và gợi ý bữa nhẹ dễ nấu. Trung thực tuyệt đối — không tự gắn lịch sử giả.</p>
-          <div style="margin-top:6px;">
-            <button type="button" class="btn btn-secondary btn-sm" data-nav="/cham-minh">Xem thư viện bài tập ${ICON.arrowRight}</button>
+          <div class="eyebrow">CẨM NANG &amp; TIN TỨC CHỌN LỌC</div>
+          <h2>Gợi ý hợp với <span class="em-gold">bạn</span></h2>
+          <p class="small muted" style="margin:0;">Chọn chủ đề bạn quan tâm (cổ vai gáy, ngủ ngon, chăm bố mẹ, dinh dưỡng nhẹ...) để đọc bài phù hợp và gửi Zalo cho gia đình.</p>
+          <div class="row" style="margin-top:6px;">
+            <button type="button" class="btn btn-primary btn-sm" data-nav="/tin-tuc">Đọc tin phù hợp ${ICON.arrowRight}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="/cham-minh">Bài tập ngắn</button>
           </div>
         </div>
       </div>
@@ -419,8 +451,8 @@ function viewCenterDetail(slug) {
         <div class="section-head"><h2>Chọn dịch vụ <span class="em-gold">phù hợp</span></h2></div>
         <div class="stack">
           ${services.map((s) => {
-            const warns = evalContra(s, state.draft.for_who);
-            return `
+    const warns = evalContra(s, state.draft.for_who);
+    return `
               <div class="service-item">
                 <div class="row-between">
                   <div>
@@ -436,7 +468,7 @@ function viewCenterDetail(slug) {
                 </div>
               </div>
             `;
-          }).join('')}
+  }).join('')}
         </div>
       </section>
     </div>
@@ -622,12 +654,12 @@ function viewAppointments() {
         <button type="button" class="btn btn-primary btn-sm" data-nav="/dat-lich">Đặt buổi mới</button>
       </div>
       ${state.bookings.length === 0
-        ? `<div class="card stack">
+      ? `<div class="card stack">
             <h3>Bạn chưa có lịch hẹn nào</h3>
             <p class="small muted" style="margin:0;">Lịch hẹn thật của bạn sẽ hiện ngay tại đây sau khi đặt (mặc định không hiện lịch giả).</p>
             <div><button type="button" class="btn btn-primary" data-nav="/dat-lich">Đặt buổi đầu tiên ${ICON.arrowRight}</button></div>
           </div>`
-        : state.bookings.map((b) => `
+      : state.bookings.map((b) => `
           <article class="card stack">
             <div class="row-between">
               <span class="badge">${esc(statusLabel(b.status))}</span>
@@ -642,8 +674,8 @@ function viewAppointments() {
               <button type="button" class="btn btn-ghost btn-sm" data-action="download-ics" data-code="${esc(b.code)}">${ICON.calendar}<span>Lưu lịch (.ics)</span></button>
               <a class="btn btn-ghost btn-sm" href="tel:${esc((b.center_phone || '').replace(/\s/g, ''))}">${ICON.phone}<span>Gọi cơ sở</span></a>
               ${['PENDING_CONFIRM', 'CONFIRMED'].includes(b.status)
-                ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-booking" data-id="${esc(b.id)}">Huỷ lịch</button>`
-                : ''}
+          ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-booking" data-id="${esc(b.id)}">Huỷ lịch</button>`
+          : ''}
             </div>
           </article>
         `).join('')}
@@ -682,11 +714,11 @@ function viewProgress() {
       </section>
 
       ${shownList.length === 0
-        ? `<div class="card stack">
+      ? `<div class="card stack">
             <h3>Chưa có dữ liệu tiến triển thật</h3>
             <p class="small muted" style="margin:0;">Ứng dụng không tự hiện số liệu giả để bạn khỏi nhầm là của mình. Hãy ghi lần đầu ở ô phía trên, hoặc bật thử <strong>Dữ liệu minh họa</strong> trong mục <strong>Tôi</strong>.</p>
           </div>`
-        : `<section class="card stack">
+      : `<section class="card stack">
             <div class="row-between">
               <h3>${isShowingDemo ? esc(demo.person_label) : 'Lịch sử mức đau đã ghi'}</h3>
               ${isShowingDemo ? '<span class="badge badge-demo">DỮ LIỆU MINH HỌA</span>' : '<span class="badge">Dữ liệu thật của bạn</span>'}
@@ -694,10 +726,10 @@ function viewProgress() {
             ${isShowingDemo ? `<p class="small muted" style="margin:0;">${esc(demo.program_title)} · Nhóm gia đình: ${esc(demo.family_group.join(', '))}</p>` : ''}
             <div class="chart-bars">
               ${shownList.slice(-8).map((item) => {
-                const h = Math.max(12, item.score * 10);
-                const d = (item.recorded_at || '').slice(5, 10);
-                return `<div class="chart-col"><span class="chart-val">${item.score}</span><div class="chart-bar" style="height:${h}px"></div><span class="chart-date">${esc(d)}</span></div>`;
-              }).join('')}
+        const h = Math.max(12, item.score * 10);
+        const d = (item.recorded_at || '').slice(5, 10);
+        return `<div class="chart-col"><span class="chart-val">${item.score}</span><div class="chart-bar" style="height:${h}px"></div><span class="chart-date">${esc(d)}</span></div>`;
+      }).join('')}
             </div>
             <div class="stack">
               ${shownList.slice().reverse().slice(0, 5).map((item) => `
@@ -736,14 +768,14 @@ function viewReport() {
         <div class="card-soft">
           <h3>Lưu ý sức khoẻ đã khai</h3>
           <p class="small" style="margin:6px 0 0;">${hp?.conditions?.length
-            ? hp.conditions.map((c) => esc((state.bootstrap.conditions.find((x) => x.code === c) || {}).label || c)).join(', ')
-            : 'Chưa khai bệnh nền trong hồ sơ.'}</p>
+      ? hp.conditions.map((c) => esc((state.bootstrap.conditions.find((x) => x.code === c) || {}).label || c)).join(', ')
+      : 'Chưa khai bệnh nền trong hồ sơ.'}</p>
         </div>
         <div class="stack">
           <h3>Các lần ghi nhận mức đau (0–10)</h3>
           ${rows.length === 0
-            ? '<p class="small muted">Chưa có bản ghi nào.</p>'
-            : rows.map((r) => `<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--border-subtle);"><span>${esc((r.recorded_at || '').slice(0, 10))} — ${esc(r.note || 'Đã ghi')}</span><strong class="tabular">${r.score}/10</strong></div>`).join('')}
+      ? '<p class="small muted">Chưa có bản ghi nào.</p>'
+      : rows.map((r) => `<div class="row-between small" style="padding:8px 0;border-bottom:1px solid var(--border-subtle);"><span>${esc((r.recorded_at || '').slice(0, 10))} — ${esc(r.note || 'Đã ghi')}</span><strong class="tabular">${r.score}/10</strong></div>`).join('')}
         </div>
         <p class="small muted" style="margin:0;">Cảnh báo: Khi có dấu hiệu cấp cứu (đau ngực, khó thở, yếu liệt đột ngột...), vui lòng gọi <strong>115</strong> hoặc đến bệnh viện gần nhất.</p>
       </section>
@@ -820,12 +852,12 @@ function viewHealthProfile() {
           <label>Tình trạng cần lưu ý (chọn nhiều mục)</label>
           <div class="chips">
             ${conds.map((c) => {
-              const checked = (hp.conditions || []).includes(c.code);
-              return `<label class="chip ${checked ? 'active' : ''}" style="display:inline-flex;align-items:center;gap:6px;">
+    const checked = (hp.conditions || []).includes(c.code);
+    return `<label class="chip ${checked ? 'active' : ''}" style="display:inline-flex;align-items:center;gap:6px;">
                 <input type="checkbox" name="conditions" value="${esc(c.code)}" ${checked ? 'checked' : ''} style="accent-color:var(--primary);" />
                 ${esc(c.label)}
               </label>`;
-            }).join('')}
+  }).join('')}
           </div>
         </div>
         <div class="field">
@@ -850,6 +882,155 @@ function viewHealthProfile() {
   `;
 }
 
+function viewAuth() {
+  const tab = state.authTab || 'login';
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+      <div class="eyebrow">TÀI KHOẢN ANLÀNH CARE</div>
+      <h1>${tab === 'register' ? 'Tạo tài khoản' : tab === 'reset' ? 'Đặt lại mã PIN' : 'Đăng nhập'}</h1>
+      <p class="small muted" style="margin:0;">Dùng số điện thoại và mã PIN 6 số để giữ an toàn cho lịch hẹn và lưu ý sức khoẻ của bạn. Duyệt cơ sở và đọc tin không cần đăng nhập.</p>
+
+      <div class="chips" role="tablist">
+        <button type="button" class="chip ${tab === 'login' ? 'active' : ''}" data-action="auth-tab" data-tab-val="login">Đăng nhập</button>
+        <button type="button" class="chip ${tab === 'register' ? 'active' : ''}" data-action="auth-tab" data-tab-val="register">Đăng ký</button>
+        <button type="button" class="chip ${tab === 'reset' ? 'active' : ''}" data-action="auth-tab" data-tab-val="reset">Quên mã PIN</button>
+      </div>
+
+      ${tab === 'login' ? `
+        <form class="card stack" data-form="auth-login">
+          <div class="field">
+            <label for="loginPhone">Số điện thoại</label>
+            <input id="loginPhone" class="input" type="tel" name="phone" required placeholder="0901234567" autocomplete="tel" />
+          </div>
+          <div class="field">
+            <label for="loginPin">Mã PIN (6 chữ số)</label>
+            <input id="loginPin" class="input" type="password" inputmode="numeric" maxlength="6" name="pin" required placeholder="••••••" autocomplete="current-password" />
+          </div>
+          <button type="submit" class="btn btn-primary">Đăng nhập</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="auth-tab" data-tab-val="reset">Quên mã PIN?</button>
+        </form>
+      ` : tab === 'register' ? `
+        <form class="card stack" data-form="auth-register">
+          <div class="field">
+            <label for="regName">Họ và tên</label>
+            <input id="regName" class="input" name="full_name" required placeholder="Ví dụ: Nguyễn Minh Anh" />
+          </div>
+          <div class="field">
+            <label for="regPhone">Số điện thoại</label>
+            <input id="regPhone" class="input" type="tel" name="phone" required placeholder="0901234567" autocomplete="tel" />
+          </div>
+          <div class="field">
+            <label for="regPin">Tự đặt mã PIN (6 chữ số)</label>
+            <input id="regPin" class="input" type="password" inputmode="numeric" maxlength="6" name="pin" required placeholder="Tránh 123456 hoặc 000000" autocomplete="new-password" />
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" name="consent_accepted" required />
+            <span class="small">Tôi đồng ý để AnLành Care tạo tài khoản và bảo mật mã PIN theo quy định dữ liệu cá nhân.</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Tạo tài khoản</button>
+        </form>
+      ` : `
+        <div class="stack">
+          <form class="card stack" data-form="auth-reset-request">
+            <h3>Bước 1: Gửi yêu cầu đặt lại PIN</h3>
+            <div class="field">
+              <label for="rstPhone">Số điện thoại đã đăng ký</label>
+              <input id="rstPhone" class="input" type="tel" name="phone" required placeholder="0901234567" />
+            </div>
+            <button type="submit" class="btn btn-secondary">Gửi yêu cầu mã xác nhận</button>
+            <p class="small subtle" style="margin:0;">Vì an toàn, hệ thống không tự đổi mã PIN chỉ bằng số điện thoại. Cần mã xác nhận 6 số qua SMS/Zalo hoặc đội hỗ trợ.</p>
+          </form>
+          <form class="card stack" data-form="auth-reset-confirm">
+            <h3>Bước 2: Nhập mã xác nhận &amp; PIN mới</h3>
+            <div class="field">
+              <label for="rstCPhone">Số điện thoại</label>
+              <input id="rstCPhone" class="input" type="tel" name="phone" required placeholder="0901234567" />
+            </div>
+            <div class="field">
+              <label for="rstCode">Mã xác nhận 6 số</label>
+              <input id="rstCode" class="input" type="text" inputmode="numeric" maxlength="6" name="reset_code" required placeholder="Nhập mã 6 số" />
+            </div>
+            <div class="field">
+              <label for="rstNewPin">Mã PIN mới (6 chữ số)</label>
+              <input id="rstNewPin" class="input" type="password" inputmode="numeric" maxlength="6" name="new_pin" required placeholder="••••••" />
+            </div>
+            <button type="submit" class="btn btn-primary">Đổi sang mã PIN mới</button>
+          </form>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function viewChangePin() {
+  if (!state.user) return viewAuth();
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/toi">${ICON.back}<span>Quay lại Tôi</span></button></div>
+      <div class="eyebrow">BẢO MẬT TÀI KHOẢN</div>
+      <h1>Đổi mã <span class="em-gold">PIN</span></h1>
+      <form class="card stack" data-form="auth-change-pin">
+        <div class="field">
+          <label for="oldPin">Mã PIN hiện tại</label>
+          <input id="oldPin" class="input" type="password" inputmode="numeric" maxlength="6" name="old_pin" required placeholder="••••••" />
+        </div>
+        <div class="field">
+          <label for="newPin">Mã PIN mới (6 chữ số)</label>
+          <input id="newPin" class="input" type="password" inputmode="numeric" maxlength="6" name="new_pin" required placeholder="Tránh 123456" />
+        </div>
+        <p class="small muted" style="margin:0;">Sau khi đổi PIN, các phiên đăng nhập cũ trên thiết bị khác sẽ tự động đăng xuất.</p>
+        <button type="submit" class="btn btn-primary">Lưu mã PIN mới</button>
+      </form>
+    </div>
+  `;
+}
+
+function viewFeed() {
+  const { topics, selected_topics, articles } = state.feed;
+  return `
+    <div class="stack">
+      <div><button type="button" class="btn btn-ghost btn-sm" data-nav="/">${ICON.back}<span>Quay lại Trang chủ</span></button></div>
+      <div class="eyebrow">TIN TỨC &amp; CẨM NANG CHỌN LỌC</div>
+      <h1>Gợi ý hợp với <span class="em-gold">bạn</span></h1>
+      <p class="small muted" style="margin:0;">Chọn chủ đề bạn đang quan tâm để ưu tiên bài phù hợp. Hệ thống ghi rõ lý do gợi ý, không bịa lịch sử xem.</p>
+
+      <div class="chips">
+        ${topics.map((t) => {
+          const active = (selected_topics || []).includes(t.code);
+          return `<button type="button" class="chip ${active ? 'active' : ''}" data-action="toggle-topic" data-topic="${esc(t.code)}">${esc(t.label)}</button>`;
+        }).join('')}
+      </div>
+
+      <div class="stack">
+        ${articles.map((art) => {
+          const open = state.openArticleId === art.id;
+          return `
+            <article class="card stack">
+              <div class="row-between">
+                <span class="badge ${art.is_personalized ? 'badge-gold' : ''}">${esc(art.match_reason)}</span>
+                <span class="small subtle">${art.read_min} phút đọc</span>
+              </div>
+              <h3>${esc(art.title)}</h3>
+              <p class="small muted" style="margin:0;">${esc(art.summary)}</p>
+              ${open ? `
+                <ul class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
+                  ${art.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}
+                </ul>
+              ` : ''}
+              <div class="row">
+                <button type="button" class="btn btn-primary btn-sm" data-action="toggle-article" data-id="${esc(art.id)}">${open ? 'Thu gọn' : 'Đọc nhanh'}</button>
+                <button type="button" class="btn ${art.is_saved ? 'btn-secondary' : 'btn-ghost'} btn-sm" data-action="save-article" data-id="${esc(art.id)}">${art.is_saved ? 'Đã lưu' : 'Lưu bài'}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="share-article" data-id="${esc(art.id)}">${ICON.chat}<span>Chép gửi Zalo</span></button>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function viewMe() {
   return `
     <div class="stack">
@@ -857,8 +1038,33 @@ function viewMe() {
       <h1>Cài đặt của <span class="em-gold">bạn</span></h1>
 
       <section class="card stack">
+        ${state.user
+          ? `<div class="row-between">
+              <div>
+                <div class="eyebrow">ĐÃ ĐĂNG NHẬP</div>
+                <h3>${esc(state.user.full_name)}</h3>
+                <div class="small muted">${esc(state.user.phone_masked)}</div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="auth-logout">Đăng xuất</button>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-secondary btn-sm" data-nav="/doi-pin">Đổi mã PIN</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-nav="/tin-tuc">Tin tức hợp với bạn</button>
+            </div>`
+          : `<div class="row-between">
+              <div>
+                <div class="eyebrow">TÀI KHOẢN</div>
+                <h3>Đăng nhập / Đăng ký</h3>
+                <div class="small muted">Dùng SĐT + mã PIN 6 số để giữ an toàn lịch hẹn.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-nav="/tai-khoan">Mở</button>
+            </div>`}
+      </section>
+
+      <section class="card stack">
         <h3>Tiện ích chăm sóc</h3>
         <div class="grid-2">
+          <button type="button" class="btn btn-secondary" data-nav="/tin-tuc">${ICON.sparkle}<span>Tin tức hợp với bạn</span></button>
           <button type="button" class="btn btn-secondary" data-nav="/ho-so-suc-khoe">${ICON.shield}<span>Hồ sơ sức khoẻ &amp; cảnh báo</span></button>
           <button type="button" class="btn btn-ghost" data-nav="/bao-cao">${ICON.activity}<span>Báo cáo gửi bác sĩ</span></button>
           <button type="button" class="btn btn-ghost" data-nav="/quyen-rieng-tu">${ICON.check}<span>Quyền riêng tư &amp; dữ liệu</span></button>
@@ -873,32 +1079,32 @@ function viewMe() {
           <label>Bảng màu theo sở thích</label>
           <div class="chips">
             ${[['an-nhien', 'An Nhiên (Xanh ngọc)'], ['dat-nung', 'Đất Nung (Ấm áp)'], ['muc-nho', 'Mực Nho (Rõ nhất)']].map(([k, lbl]) =>
-              `<button type="button" class="chip ${state.ui.theme === k ? 'active' : ''}" data-action="set-theme" data-val="${k}">${lbl}</button>`
-            ).join('')}
+    `<button type="button" class="chip ${state.ui.theme === k ? 'active' : ''}" data-action="set-theme" data-val="${k}">${lbl}</button>`
+  ).join('')}
           </div>
         </div>
         <div class="field">
           <label>Sáng · Tối</label>
           <div class="chips">
             ${[['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']].map(([k, lbl]) =>
-              `<button type="button" class="chip ${(state.ui.mode || 'auto') === k ? 'active' : ''}" data-action="set-mode" data-val="${k}">${lbl}</button>`
-            ).join('')}
+    `<button type="button" class="chip ${(state.ui.mode || 'auto') === k ? 'active' : ''}" data-action="set-mode" data-val="${k}">${lbl}</button>`
+  ).join('')}
           </div>
         </div>
         <div class="field">
           <label>Kiểu giao diện</label>
           <div class="chips">
             ${[['an-lanh', 'An Lành (dịu nhẹ)'], ['ban-ro', 'Bản Rõ (nút lớn, viền đậm)'], ['thu-tich', 'Thư Tịch (giống sách)']].map(([k, lbl]) =>
-              `<button type="button" class="chip ${state.ui.template === k ? 'active' : ''}" data-action="set-template" data-val="${k}">${lbl}</button>`
-            ).join('')}
+    `<button type="button" class="chip ${state.ui.template === k ? 'active' : ''}" data-action="set-template" data-val="${k}">${lbl}</button>`
+  ).join('')}
           </div>
         </div>
         <div class="field">
           <label>Cỡ chữ</label>
           <div class="chips">
             ${[['0', 'Nhỏ (14px)'], ['1', 'Vừa (16px)'], ['2', 'Lớn (18px)'], ['3', 'Rất lớn (20px)']].map(([k, lbl]) =>
-              `<button type="button" class="chip ${String(state.ui.fontSize) === k ? 'active' : ''}" data-action="set-font" data-val="${k}">${lbl}</button>`
-            ).join('')}
+    `<button type="button" class="chip ${String(state.ui.fontSize) === k ? 'active' : ''}" data-action="set-font" data-val="${k}">${lbl}</button>`
+  ).join('')}
           </div>
         </div>
       </section>
@@ -1023,6 +1229,13 @@ async function render() {
     appEl.innerHTML = viewPrivacy();
   } else if (path.startsWith('/ho-tro')) {
     appEl.innerHTML = viewSupport();
+  } else if (path.startsWith('/tai-khoan')) {
+    appEl.innerHTML = viewAuth();
+  } else if (path.startsWith('/doi-pin')) {
+    appEl.innerHTML = viewChangePin();
+  } else if (path.startsWith('/tin-tuc')) {
+    await loadFeed();
+    appEl.innerHTML = viewFeed();
   } else if (path.startsWith('/toi')) {
     appEl.innerHTML = viewMe();
   } else {
@@ -1118,6 +1331,43 @@ document.addEventListener('click', async (e) => {
       state.ui.theme = btn.dataset.val;
       applyUiPrefs();
       render();
+    } else if (action === 'auth-tab') {
+      state.authTab = btn.dataset.tabVal;
+      render();
+    } else if (action === 'auth-logout') {
+      await api('/api/auth/logout', { method: 'POST' });
+      state.authToken = '';
+      state.user = null;
+      localStorage.removeItem(STORAGE_TOKEN);
+      toast('Đã đăng xuất an toàn.');
+      render();
+    } else if (action === 'toggle-topic') {
+      const code = btn.dataset.topic;
+      const cur = new Set(state.feed.selected_topics || []);
+      if (cur.has(code)) cur.delete(code); else cur.add(code);
+      const next = [...cur];
+      state.feed.selected_topics = next;
+      localStorage.setItem(STORAGE_TOPICS, JSON.stringify(next));
+      if (state.user) {
+        await api('/api/feed/interests', { method: 'POST', body: { topics: next } });
+      }
+      await loadFeed();
+      render();
+    } else if (action === 'toggle-article') {
+      state.openArticleId = state.openArticleId === btn.dataset.id ? '' : btn.dataset.id;
+      render();
+    } else if (action === 'save-article') {
+      const res = await api('/api/feed/save', { method: 'POST', body: { article_id: btn.dataset.id } });
+      toast(res.is_saved ? 'Đã lưu bài viết.' : 'Đã bỏ lưu bài viết.');
+      await loadFeed();
+      render();
+    } else if (action === 'share-article') {
+      const art = (state.feed.articles || []).find((a) => a.id === btn.dataset.id);
+      if (art) {
+        const text = `[AnLành Care] ${art.title}\n${art.summary}\n• ${art.points.join('\n• ')}`;
+        await navigator.clipboard?.writeText(text);
+        toast('Đã chép tóm tắt bài viết để dán gửi Zalo.');
+      }
     } else if (action === 'set-mode') {
       state.ui.mode = btn.dataset.val;
       applyUiPrefs();
@@ -1272,6 +1522,76 @@ document.addEventListener('submit', async (e) => {
     } catch (err) {
       toast(err.message);
     }
+    return;
+  }
+  if (e.target.matches('[data-form="auth-login"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      const res = await api('/api/auth/login', { method: 'POST', body: { phone: fd.get('phone'), pin: fd.get('pin') } });
+      state.authToken = res.token;
+      state.user = res.user;
+      localStorage.setItem(STORAGE_TOKEN, res.token);
+      toast(`Chào ${res.user.full_name}.`);
+      navigate('/toi');
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.matches('[data-form="auth-register"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      const res = await api('/api/auth/register', {
+        method: 'POST',
+        body: {
+          full_name: fd.get('full_name'),
+          phone: fd.get('phone'),
+          pin: fd.get('pin'),
+          consent_accepted: fd.get('consent_accepted') === 'on',
+          interests: state.feed.selected_topics || [],
+        },
+      });
+      state.authToken = res.token;
+      state.user = res.user;
+      localStorage.setItem(STORAGE_TOKEN, res.token);
+      toast('Đã tạo tài khoản an toàn.');
+      navigate('/toi');
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.matches('[data-form="auth-change-pin"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      const res = await api('/api/auth/change-pin', { method: 'POST', body: { old_pin: fd.get('old_pin'), new_pin: fd.get('new_pin') } });
+      state.authToken = res.token;
+      localStorage.setItem(STORAGE_TOKEN, res.token);
+      toast('Đã đổi mã PIN và đăng xuất các phiên cũ.');
+      navigate('/toi');
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.matches('[data-form="auth-reset-request"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      const res = await api('/api/auth/reset-request', { method: 'POST', body: { phone: fd.get('phone') } });
+      toast(res.message);
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.matches('[data-form="auth-reset-confirm"]')) {
+    e.preventDefault();
+    try {
+      const fd = new FormData(e.target);
+      await api('/api/auth/reset-confirm', {
+        method: 'POST',
+        body: { phone: fd.get('phone'), reset_code: fd.get('reset_code'), new_pin: fd.get('new_pin') },
+      });
+      state.authTab = 'login';
+      toast('Đã đặt lại mã PIN. Vui lòng đăng nhập lại.');
+      render();
+    } catch (err) { toast(err.message); }
   }
 });
 
@@ -1287,14 +1607,14 @@ window.addEventListener('online', () => { offlineBannerEl.hidden = true; toast('
 window.addEventListener('offline', () => { offlineBannerEl.hidden = false; });
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('/sw.js').catch(() => { });
 }
 
 (async function init() {
   applyUiPrefs();
   offlineBannerEl.hidden = navigator.onLine;
   try {
-    await loadBootstrap();
+    await Promise.all([loadBootstrap(), loadAuthMe()]);
     await render();
   } catch (err) {
     appEl.innerHTML = `<div class="card-err">Không tải được dữ liệu: ${esc(err.message)}</div>`;

@@ -4,6 +4,8 @@ import { CONDITIONS, QUICK_NEEDS, evaluateContraindications } from '../services/
 import { buildUpcomingDates, computeSlots } from '../services/slots.js';
 import { validateBookingInput, canTransitionBooking, generateBookingCode, maskPhone } from '../services/bookings.js';
 import { DEMO_SELF_CARE_LIBRARY, painLevelLabel, buildDemoProgressBundle } from '../services/progress.js';
+import { normalizePhone, validatePin, randomSaltHex, hashPin, verifyPin, generateSessionToken, hashToken } from '../services/auth.js';
+import { FEED_TOPICS, rankArticlesForUser } from '../services/feed.js';
 
 const KEY = 'anlanh_pages_db_v1';
 
@@ -78,8 +80,19 @@ const SERVICES = [
 ];
 
 function loadDb() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '') || { health_profiles: [], bookings: [], pain_checkins: [] }; }
-  catch { return { health_profiles: [], bookings: [], pain_checkins: [] }; }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(KEY) || '');
+    return {
+      health_profiles: parsed.health_profiles || [],
+      bookings: parsed.bookings || [],
+      pain_checkins: parsed.pain_checkins || [],
+      users: parsed.users || [],
+      sessions: parsed.sessions || [],
+      saved_articles: parsed.saved_articles || [],
+    };
+  } catch {
+    return { health_profiles: [], bookings: [], pain_checkins: [], users: [], sessions: [], saved_articles: [] };
+  }
 }
 function saveDb(db) {
   localStorage.setItem(KEY, JSON.stringify(db));
@@ -91,6 +104,120 @@ export async function staticApi(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body ? (typeof options.body === 'string' ? JSON.parse(options.body) : options.body) : {};
   const db = loadDb();
+  const authHeader = (options.headers && (options.headers.authorization || options.headers.Authorization)) || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  let sessionUser = null;
+  if (bearer) {
+    const th = await hashToken(bearer);
+    const ses = db.sessions.find((s) => s.token_hash === th && !s.revoked_at);
+    if (ses) sessionUser = db.users.find((u) => u.id === ses.user_id) || null;
+  }
+
+  // --- Auth (Static Demo — uses real PBKDF2 Web Crypto in browser localStorage) ---
+  if (method === 'POST' && pathname === '/api/auth/register') {
+    const fullName = String(body.full_name || '').trim().slice(0, 80);
+    const phoneNorm = normalizePhone(body.phone);
+    const pinCheck = validatePin(body.pin);
+    if (fullName.length < 2) throw new Error('Vui lòng nhập họ tên ít nhất 2 ký tự.');
+    if (phoneNorm.length < 9 || phoneNorm.length > 12) throw new Error('Số điện thoại chưa hợp lệ (9–12 chữ số).');
+    if (!pinCheck.ok) throw new Error(pinCheck.error);
+    if (!body.consent_accepted) throw new Error('Cần tích đồng ý để tạo tài khoản.');
+    if (db.users.some((u) => u.phone_norm === phoneNorm)) throw new Error('Số điện thoại này đã đăng ký. Vui lòng chuyển sang Đăng nhập.');
+    const salt = randomSaltHex(16);
+    const user = {
+      id: `usr_${Math.random().toString(36).slice(2, 10)}`,
+      phone_norm: phoneNorm,
+      full_name: fullName,
+      pin_hash: await hashPin(pinCheck.clean, salt),
+      pin_salt: salt,
+      role: 'customer',
+      interests: Array.isArray(body.interests) ? body.interests.slice(0, 6) : [],
+    };
+    db.users.push(user);
+    const token = generateSessionToken();
+    db.sessions.push({ token_hash: await hashToken(token), user_id: user.id, revoked_at: null });
+    saveDb(db);
+    return { ok: true, token, user: { id: user.id, full_name: user.full_name, phone_masked: maskPhone(phoneNorm), role: 'customer', interests: user.interests } };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/login') {
+    const phoneNorm = normalizePhone(body.phone);
+    const pin = String(body.pin || '').trim();
+    const user = db.users.find((u) => u.phone_norm === phoneNorm);
+    if (!user || !(await verifyPin(pin, user.pin_salt, user.pin_hash))) {
+      throw new Error('Số điện thoại hoặc mã PIN chưa đúng.');
+    }
+    const token = generateSessionToken();
+    db.sessions.push({ token_hash: await hashToken(token), user_id: user.id, revoked_at: null });
+    saveDb(db);
+    return { ok: true, token, user: { id: user.id, full_name: user.full_name, phone_masked: maskPhone(phoneNorm), role: 'customer', interests: user.interests || [] } };
+  }
+
+  if (method === 'GET' && pathname === '/api/auth/me') {
+    if (!sessionUser) throw new Error('Chưa đăng nhập.');
+    return { ok: true, user: { id: sessionUser.id, full_name: sessionUser.full_name, phone_masked: maskPhone(sessionUser.phone_norm), role: sessionUser.role, interests: sessionUser.interests || [] } };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    if (bearer) {
+      const th = await hashToken(bearer);
+      const ses = db.sessions.find((s) => s.token_hash === th);
+      if (ses) ses.revoked_at = new Date().toISOString();
+      saveDb(db);
+    }
+    return { ok: true, logged_out: true };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/change-pin') {
+    if (!sessionUser) throw new Error('Vui lòng đăng nhập trước khi đổi mã PIN.');
+    const newCheck = validatePin(body.new_pin);
+    if (!newCheck.ok) throw new Error(newCheck.error);
+    if (!(await verifyPin(String(body.old_pin || ''), sessionUser.pin_salt, sessionUser.pin_hash))) {
+      throw new Error('Mã PIN hiện tại chưa đúng.');
+    }
+    const salt = randomSaltHex(16);
+    sessionUser.pin_salt = salt;
+    sessionUser.pin_hash = await hashPin(newCheck.clean, salt);
+    db.sessions.forEach((s) => { if (s.user_id === sessionUser.id) s.revoked_at = new Date().toISOString(); });
+    const freshToken = generateSessionToken();
+    db.sessions.push({ token_hash: await hashToken(freshToken), user_id: sessionUser.id, revoked_at: null });
+    saveDb(db);
+    return { ok: true, token: freshToken };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/reset-request') {
+    return { ok: true, message: 'Bản demo tĩnh: yêu cầu đặt lại PIN đã ghi nhận. Trên bản thật, mã 6 số sẽ gửi qua SMS/Zalo hoặc đội hỗ trợ.' };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/reset-confirm') {
+    throw new Error('Bản demo tĩnh không gửi SMS/Zalo thật. Tính năng xác thực mã 6 số hoạt động đầy đủ trên backend D1.');
+  }
+
+  // --- Personalized Feed ---
+  if (method === 'GET' && pathname === '/api/feed') {
+    const interestsParam = (url.searchParams.get('topics') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const interests = sessionUser ? (interestsParam.length ? interestsParam : (sessionUser.interests || [])) : interestsParam;
+    const conditions = db.health_profiles.flatMap((h) => h.conditions || []);
+    return { ok: true, topics: FEED_TOPICS, selected_topics: interests, articles: rankArticlesForUser({ interests, conditions, savedIds: db.saved_articles }) };
+  }
+
+  if (method === 'POST' && pathname === '/api/feed/interests') {
+    if (sessionUser) {
+      sessionUser.interests = Array.isArray(body.topics) ? body.topics.slice(0, 6) : [];
+      saveDb(db);
+    }
+    return { ok: true, topics: body.topics || [] };
+  }
+
+  if (method === 'POST' && pathname === '/api/feed/save') {
+    const id = String(body.article_id || '');
+    const idx = db.saved_articles.indexOf(id);
+    let isSaved = false;
+    if (idx >= 0) db.saved_articles.splice(idx, 1);
+    else { db.saved_articles.push(id); isSaved = true; }
+    saveDb(db);
+    return { ok: true, article_id: id, is_saved: isSaved };
+  }
 
   if (method === 'GET' && pathname === '/api/bootstrap') {
     return {
